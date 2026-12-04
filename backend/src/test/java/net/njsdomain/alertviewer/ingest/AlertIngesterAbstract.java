@@ -76,6 +76,10 @@ public abstract class AlertIngesterAbstract {
     @Mock
     MongoTemplate mongo;
 
+    //canaries have their own tests; here it only has to be there
+    @Mock
+    net.njsdomain.alertviewer.canary.CanaryService canaryService;
+
     //unstubbed, so it reports no orphaned alertmanagers: these scenarios are a deployment
     //whose alerts all belong to a configured alertmanager
     @Mock

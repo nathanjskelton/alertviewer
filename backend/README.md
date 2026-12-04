@@ -128,3 +128,43 @@ func (n *Notification) String() string {
 }
 ```
 
+
+# Canaries
+
+Always-firing `Canary` alerts (label `canary="true"`) prove that each service's logs or
+metrics can still reach alertmanager. The ingester diverts them into the `Canary`
+collection instead of the alert list. When one stops arriving, or reports
+`canary_healthy="false"`, for longer than the grace period, alertviewer POSTs
+`CanaryMissing` to the alertmanager the canary came from, with `team`/`severity` taken
+from the canary's `canary_team`/`canary_severity`. Design: `plans/canary.md`. Screen:
+CANARIES in the menu. Example rules and Alloy configs: the compose stack
+(`loki/rules/fake/canary.yml`, `prometheus/canary.yml`, `alloy/alloy*.alloy`).
+
+Settings (all optional, defaults shown):
+
+```properties
+#how long a canary may be absent/unhealthy before CanaryMissing is sent
+canary.grace.seconds=180
+#how often CanaryMissing is re-sent while missing (its endsAt is 3x this)
+canary.resend.seconds=120
+#an alertmanager unpolled for longer than this has its canaries left unjudged; when
+#polling resumes they get a fresh grace period
+canary.poll.gap.seconds=95
+#CanaryPipelineDegraded (severity warning, inhibits non-critical CanaryMissing) fires
+#when at least this fraction of one source's canaries on one alertmanager are missing...
+canary.degraded.fraction=0.5
+#...and there are at least this many of them
+canary.degraded.min=3
+#severity of CanaryMissing when the canary has no canary_severity
+canary.default.severity=warning
+#team on CanaryPipelineDegraded
+canary.pipeline.team=monitoring
+#retire canaries missing this many days (0 = never)
+canary.auto.retire.days=0
+```
+
+Metrics for watching alertviewer itself: `alertviewer_canary_last_evaluation_timestamp_seconds`
+and `alertviewer_canaries{state=healthy|missing|retired}`.
+
+REST: `GET /canaries`, and for admins `PUT /canary/retire?id=`, `PUT /canary/restore?id=`,
+`DELETE /canary?id=`.

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mongodb.client.result.DeleteResult;
+import net.njsdomain.alertviewer.canary.CanaryService;
 import net.njsdomain.alertviewer.data.AlertLabelValue;
 import net.njsdomain.alertviewer.data.AlertManagerConfig;
 import net.njsdomain.alertviewer.data.AlertManagerEntry;
@@ -91,6 +92,9 @@ public class AlertIngester implements Ingester {
     @Autowired
     WraithUrls wraith;
 
+    @Autowired
+    CanaryService canaryService;
+
     @Override
     public void ingest() {
         List<Silence> silences = new ArrayList<>();
@@ -110,6 +114,12 @@ public class AlertIngester implements Ingester {
         //once per cycle, not once per alertmanager, and after the alerts are in: a
         //slow jira should never hold up reading the alertmanagers
         refreshJiraStatuses();
+        //after every alertmanager has been read, so each canary is judged on this cycle's polls
+        try {
+            canaryService.evaluate();
+        } catch (Exception e) {
+            log.error("Unable to evaluate canaries", e);
+        }
         state.setLastIngestAttempt();
         if (online > 0) state.setLastIngestSuccess();
         state.setAlertManagerStatus(max, online);
@@ -232,10 +242,18 @@ public class AlertIngester implements Ingester {
             //collected as they go past and kept somewhere that outlives them
             Map<String, Set<String>> labelValues = new HashMap<>();
 
+            //canaries are always firing and go to the canary registry instead of the
+            //alert list: never stored, never ticketed, never shown as alerts
+            List<Alert> canaries = new ArrayList<>();
+
             //process the incoming active alerts
             for (int i = 0;i < data.length();i++) {
                 String jsonAlert = data.getJSONObject(i).toString();
                 Alert alertFromAlertmanager = jsonToAlert(jsonAlert);
+                if (CanaryService.isCanary(alertFromAlertmanager)) {
+                    canaries.add(alertFromAlertmanager);
+                    continue;
+                }
                 log.debug("Ingest processing alert from alertmanager: "+alertFromAlertmanager.getFingerprint());
                 Optional<AlertManagerEntry> alertFromDatabase = repo.findByIdAndAlertmanager(alertFromAlertmanager.getFingerprint(), amConfig.getName());
                 AlertManagerEntry databaseEntry;
@@ -327,6 +345,14 @@ public class AlertIngester implements Ingester {
                 noteLabelValue(labelValues, AlertLabelValue.ENVIRONMENT, databaseEntry);
             }
             recordLabelValues(amConfig.getName(), labelValues);
+
+            //called even with none: a successful poll finding no canary is what lets a
+            //missing one be judged missing. Its own failure is not the ingest's
+            try {
+                canaryService.record(amConfig, canaries);
+            } catch (Exception e) {
+                log.error("Unable to record canaries from " + amConfig.getName(), e);
+            }
 
             //process existing alerts that are not existing
             log.debug("Database still has "+allActiveMinusDatabased.size()+" alerts that were not present in request");

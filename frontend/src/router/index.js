@@ -32,6 +32,12 @@ const routes = [
       },
       {
         path: '',
+        name: 'Canaries',
+        props: true,
+        component: () => import(/* webpackChunkName: "canaries" */ '@/components/CanaryList.vue'),
+      },
+      {
+        path: '',
         name: 'Users',
         props: true,
         // route level code-splitting

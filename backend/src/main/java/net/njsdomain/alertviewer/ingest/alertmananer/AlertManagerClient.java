@@ -124,6 +124,35 @@ public class AlertManagerClient {
         }
     }
 
+    /**
+     * Push alerts into alertmanager, as a ruler would. The body is a JSON array of
+     * {labels, annotations, startsAt, endsAt}; v1 and v2 take the same shape at
+     * /api/{version}/alerts. An endsAt in the past resolves the alert.
+     *
+     * Never touches the alertmanager's up/down state: that is the ingest's to judge.
+     */
+    public boolean postAlerts(AlertManagerConfig amConfig, String jsonArray) {
+        try {
+            java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(2)).sslContext(sslContextFactory.getSSLContext()).build();
+            HttpRequest request = HttpRequest.newBuilder().timeout(Duration.ofSeconds(10))
+                    .uri(new URI(amConfig.getAlertsUrl()))
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonArray))
+                    .header("Content-Type", "application/json")
+                    .build();
+            java.net.http.HttpResponse<String> response = http.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                log.error("Alertmanager " + amConfig.getName() + " refused alerts (" + response.statusCode() + "): " + response.body());
+                return false;
+            }
+            log.debug("Posted alerts to " + amConfig.getName() + ": " + jsonArray);
+            return true;
+        } catch (Exception e) {
+            log.error("Unable to post alerts to " + amConfig.getName() + ": " + e.getMessage());
+            return false;
+        }
+    }
+
     public JSONArray getSilences(StateBuffer state, AlertManagerConfig amConfig) throws Exception {
         java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().sslContext(sslContextFactory.getSSLContext()).build();
         HttpRequest request = HttpRequest.newBuilder().timeout(Duration.ofSeconds(10))
